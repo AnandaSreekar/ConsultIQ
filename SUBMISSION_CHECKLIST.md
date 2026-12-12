@@ -30,6 +30,7 @@ The Knowledge data, FastEmbed cache, Inbox state, and Meeting projects use named
 The resumable two-model runner is [live_two_model_eval.py](./evaluations/runners/live_two_model_eval.py). First run a three-case pilot per model after the quota resets:
 
 ```powershell
+docker compose up -d --build knowledge inbox meeting
 python evaluations/runners/live_two_model_eval.py --models openai/gpt-oss-20b qwen/qwen3.8-27b --limit 3
 ```
 
