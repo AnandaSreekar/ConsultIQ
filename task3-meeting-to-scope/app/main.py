@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -71,9 +71,9 @@ async def feasibility(reqs: list[dict[str, Any]], model_override: str | None = N
 def health(): return {"status": "ok", "service": "meeting-to-scope", "knowledge_api": KNOWLEDGE}
 
 @app.post('/analyze')
-async def analyze(payload: ScopeRequest, request: Request | None = None):
+async def analyze(payload: ScopeRequest, groq_model: str | None = Header(default=None, alias="x-groq-model")):
     extracted = requirements(payload.transcript)
-    checked = await feasibility(extracted, request.headers.get("x-groq-model") if request else None)
+    checked = await feasibility(extracted, groq_model)
     contradiction_findings = contradictions(checked)
     ambiguities = [r["id"] for r in checked if r.get("ambiguous")]
     tasks = [{"task_id": f"TASK-{i:03d}", "description": r["text"], "requirement_id": r["id"], "low_hours": 2 if r["classification"] == "Existing configuration" else 8, "likely_hours": 4 if r["classification"] == "Existing configuration" else 16, "high_hours": 8 if r["classification"] == "Existing configuration" else 28, "dependencies": []} for i, r in enumerate(checked, 1)]
@@ -112,7 +112,7 @@ def export_project(project_id: str):
 @app.post('/projects/{project_id}/follow-up')
 async def follow_up(project_id: str, payload: ScopeRequest):
     c = db(); previous = c.execute("SELECT payload FROM scope_versions WHERE project_id=? AND approval_status='approved' ORDER BY version DESC LIMIT 1", (project_id,)).fetchone(); c.close()
-    current = await analyze(payload.model_copy(update={"project_id": project_id}))
+    current = await analyze(payload.model_copy(update={"project_id": project_id}), None)
     if not previous: current["change_report"] = {"status": "no_baseline"}; return current
     old = json.loads(previous[0]); old_ids = {r["id"]: r["text"] for r in old.get("requirements", [])}; new_ids = {r["id"]: r["text"] for r in current.get("requirements", [])}
     current["change_report"] = {"added": [{"id": k, "text": v} for k, v in new_ids.items() if k not in old_ids], "removed": [{"id": k, "text": v} for k, v in old_ids.items() if k not in new_ids], "modified": [{"id": k, "before": old_ids[k], "after": v} for k, v in new_ids.items() if k in old_ids and old_ids[k] != v], "requires_requote": True}
