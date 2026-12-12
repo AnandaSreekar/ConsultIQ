@@ -4,6 +4,8 @@ This file records implementation decisions made during the current build. The pr
 
 Provider status: `GROQ_API_KEY` was checked without exposing its value and is configured with `AI_PROVIDER=groq`. A minimal live request succeeded. The model listing returned `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as usable text candidates; no vision-capable model was available. The observed minimal calls used 82/4 and 16/2 input/output tokens and cost $0 under the authorized budget. Anthropic remains optional and was not called.
 
+After the first live workflow probes, a later Knowledge request received Groq HTTP 429. This was recorded as a retryable `groq_error`; the service does not silently substitute a model answer. No repeated quota retries were performed.
+
 Semantic retrieval status: `fastembed==0.4.2` with the ONNX `BAAI/bge-small-en-v1.5` model is used on CPU and cached under the persistent Knowledge volume. A live query reported `fastembed-cpu`. The full reindex endpoint was deliberately not retried after a resource-induced disconnect; legacy vectors may remain until a bounded background reindex is run.
 
 Ingestion status: the persistent worker discovered 1718 URLs and completed 1395 downloads/indexes with 323 recorded failures and 0 pending. Screenshot URLs are stored/deduplicated, but no screenshot vision batch ran because the provider list contained no vision model; processed screenshots remain 0.

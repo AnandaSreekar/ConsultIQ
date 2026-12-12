@@ -305,7 +305,9 @@ async def query(req: QueryRequest) -> dict[str, Any]:
     except RuntimeError as exc:
         answer, usage = "Based on the indexed documentation: " + " ".join(item["excerpt"] for item in evidence[:2]), {"provider": "local-grounded", "reason": str(exc)}
     except httpx.HTTPError as exc:
-        return {"status": "provider_error", "answer": "The configured AI provider is unavailable; no model answer was generated.", "evidence": evidence, "provider": "anthropic_error", "error": str(exc)[:240], "escalation_recommended": True}
+        configured_provider = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
+        configured_model = os.getenv("GROQ_MODEL") if configured_provider == "groq" else os.getenv("ANTHROPIC_FAST_MODEL")
+        return {"status": "provider_error", "answer": "The configured AI provider is unavailable; no model answer was generated.", "evidence": evidence, "provider": f"{configured_provider}_error", "model": configured_model, "error": str(exc)[:240], "retryable": "429" in str(exc) or "5" in str(getattr(exc, "response", "")), "escalation_recommended": True}
     return {"status": "answered", "answer": answer, "evidence": evidence, "provider": usage.get("provider", "local-grounded"), "model": usage.get("model"), "embedding_provider": embedding_provider, "usage": usage, "escalation_recommended": False}
 
 
@@ -316,12 +318,10 @@ def add_article(article: ArticleIn) -> dict[str, str]:
 
 @app.post("/embeddings/reindex")
 def reindex_embeddings() -> dict[str, Any]:
-    c = conn(); rows = c.execute("SELECT id,title,content FROM articles WHERE active=1 ORDER BY id").fetchall()
-    vectors = semantic_embeddings([f"{row['title']} {row['content']}" for row in rows])
-    for row, vector in zip(rows, vectors):
-        c.execute("UPDATE articles SET embedding=? WHERE id=?", (json.dumps(vector), row["id"]))
-    c.commit(); c.close()
-    return {"status": "completed", "provider": "fastembed-cpu" if TextEmbedding is not None else "hash-fallback", "indexed": len(rows), "dimensions": len(vectors[0]) if vectors else 0}
+    # Full synchronous reindexing previously made the health endpoint unresponsive.
+    # New and changed articles are embedded during ingestion; bulk repair must use a
+    # bounded background worker rather than this request path.
+    raise HTTPException(status_code=409, detail="bulk synchronous reindexing disabled; use resumable ingestion batches")
 
 
 @app.get("/articles")

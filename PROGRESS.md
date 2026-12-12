@@ -46,6 +46,8 @@ Phase 0 through Dockerized integration and the current implementation slice are 
 - Rebuilt modified Knowledge and frontend images after the final integration changes. The resumable full sitemap job completed with discovered=1718, downloaded/indexed=1395, failed=323, pending=0; the failed count is retained exactly as reported by the worker and includes retry failures. A real Knowledge query used Groq `openai/gpt-oss-20b`, returned citations, and reported `fastembed-cpu` retrieval. Groq connectivity also succeeded with `qwen/qwen3.8-27b`; measured minimal requests cost $0.
 - The CPU semantic backend is `fastembed==0.4.2` using ONNX `BAAI/bge-small-en-v1.5`; its model cache is under the persistent Knowledge data volume. The controlled reindex request caused a worker/API disconnect under resource pressure and was not repeated; health recovered without data loss. Newly indexed content and live queries use the model-backed path, while existing rows not reindexed may still contain legacy vectors.
 - Final focused verification before the Docker engine stall: Knowledge pytest 2/2, Inbox Vitest 2/2, Meeting pytest 1/1, and frontend production build passed. The updated full evaluator was audited to assert response semantics and citation/evidence fields, but its live run was interrupted by the Docker/API stall and is not reported as a passing evaluation.
+- Docker recovered without destructive reset. Final endpoint checkpoint returned HTTP 200 for Knowledge, Inbox, Meeting, and frontend; Knowledge remained healthy with 1406 indexed articles. The synchronous `/embeddings/reindex` route now returns HTTP 409 and cannot overload the service.
+- Post-recovery live workflow probes confirmed Meeting analysis returned the multi-agent timeline and Inbox produced a grounded draft with evidence. A subsequent Knowledge Groq request received HTTP 429 from the free tier; the API now reports this as a retryable `groq_error` rather than mislabeling it as Anthropic.
 
 ## Decisions
 
@@ -61,6 +63,7 @@ Phase 0 through Dockerized integration and the current implementation slice are 
 - Genuine local semantic retrieval is installed and verified in a live query as `fastembed-cpu`; a full persistent reindex remains incomplete because the controlled reindex endpoint overloaded the worker and was intentionally not retried.
 - Docker Desktop/API became unresponsive during the final verification checkpoint after the controlled reindex attempt. No volumes or unrelated containers were removed. The application had recovered health immediately before the later Docker engine stall; a final post-restart health check is still required.
 - Real two-model task evaluations were not completed. The previous 75/75 result is deterministic only; the updated runner now checks semantics rather than HTTP success and its post-change live run was interrupted. No mock output is counted as live evaluation.
+- The final Groq verification was quota-limited after successful earlier calls. No additional retries were made after the 429, and no live quality score is claimed.
 - The optional TypeScript runtime-validation MCP tool was not available after tool search, so equivalent build/test/server/browser smoke checks were run directly.
 
 ## Next
