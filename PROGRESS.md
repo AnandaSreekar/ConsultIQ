@@ -43,24 +43,29 @@ Phase 0 through Dockerized integration and the current implementation slice are 
 - Replaced synchronous ingestion with a persistent asynchronous job/checkpoint worker: immediate job response was 177 ms; the live 500-page job discovered 500, downloaded 487, indexed 487, failed 13 after retries, and finished with 0 pending. Job status, cancellation, resume, content hashes, deduplication, nested sitemap traversal, bounded concurrency, and incremental skipping are persisted in the Knowledge volume.
 - Tightened Inbox autonomy: client-supplied delivery flags no longer advance approval streaks; only a server-verified simulated `/send` event can qualify an unchanged, normal-risk approved draft. Duplicate feedback/send requests remain idempotent.
 - Follow-up scope comparison now uses the latest approved version as its baseline rather than the latest draft.
-- Rebuilt modified Knowledge, Inbox, and frontend images; all four containers remain healthy/running. Focused tests remain green: Knowledge 2/2, Inbox 2/2, Meeting 1/1, frontend production build passed.
+- Rebuilt modified Knowledge and frontend images after the final integration changes. The resumable full sitemap job completed with discovered=1718, downloaded/indexed=1395, failed=323, pending=0; the failed count is retained exactly as reported by the worker and includes retry failures. A real Knowledge query used Groq `openai/gpt-oss-20b`, returned citations, and reported `fastembed-cpu` retrieval. Groq connectivity also succeeded with `qwen/qwen3.8-27b`; measured minimal requests cost $0.
+- The CPU semantic backend is `fastembed==0.4.2` using ONNX `BAAI/bge-small-en-v1.5`; its model cache is under the persistent Knowledge data volume. The controlled reindex request caused a worker/API disconnect under resource pressure and was not repeated; health recovered without data loss. Newly indexed content and live queries use the model-backed path, while existing rows not reindexed may still contain legacy vectors.
+- Final focused verification before the Docker engine stall: Knowledge pytest 2/2, Inbox Vitest 2/2, Meeting pytest 1/1, and frontend production build passed. The updated full evaluator was audited to assert response semantics and citation/evidence fields, but its live run was interrupted by the Docker/API stall and is not reported as a passing evaluation.
 
 ## Decisions
 
 - Use a lightweight monorepo with FastAPI services, a strict TypeScript service, and a Vite React frontend.
 - Keep model access behind provider abstractions so tests can use an explicitly labeled mock provider without presenting mock output as real Claude output.
-- Use SQLite and local deterministic retrieval components for development-first reliability.
+- Use SQLite with persistent Docker volumes, FastEmbed CPU/ONNX semantic retrieval plus lexical scoring, and an explicitly labeled deterministic hash fallback for development resilience.
+- Use Groq through the existing provider abstraction for zero-cost live text calls. Anthropic remains optional; no Anthropic call was made because its key is not configured. No vision-capable Groq model was present in the provider model list, so screenshot vision is not claimed.
 
 ## Blockers
 
-- `.env` was checked without exposing the value: `ANTHROPIC_API_KEY` is absent/empty, so no real Claude request, model comparison, vision batch, or Claude cost measurement was possible.
-- The completed 500-page job had 13 failed URLs; those URL-level failures are persisted for retry/resume. Screenshot discovery is stored with articles, but no screenshot vision calls have been completed because the Anthropic key is absent.
-- Retrieval currently has a deterministic local fallback and persisted hash vectors; genuine sentence-transformer embedding verification remains pending an embedding provider/runtime decision.
+- `.env` was checked without exposing the value: `GROQ_API_KEY` is configured and `AI_PROVIDER=groq`. A minimal live Groq request succeeded. Available text models observed were `openai/gpt-oss-20b` and `qwen/qwen3.8-27b`; no vision-capable model was returned. API expenditure is $0.
+- The full accessible sitemap discovery returned 1718 URLs. The resumable job completed with 1395 indexed and 0 pending; 323 failures remain recorded for future targeted retry. Screenshot URLs are discovered and deduplicated in article records, but processed screenshots are 0 and no multimodal interpretation is claimed.
+- Genuine local semantic retrieval is installed and verified in a live query as `fastembed-cpu`; a full persistent reindex remains incomplete because the controlled reindex endpoint overloaded the worker and was intentionally not retried.
+- Docker Desktop/API became unresponsive during the final verification checkpoint after the controlled reindex attempt. No volumes or unrelated containers were removed. The application had recovered health immediately before the later Docker engine stall; a final post-restart health check is still required.
+- Real two-model task evaluations were not completed. The previous 75/75 result is deterministic only; the updated runner now checks semantics rather than HTTP success and its post-change live run was interrupted. No mock output is counted as live evaluation.
 - The optional TypeScript runtime-validation MCP tool was not available after tool search, so equivalent build/test/server/browser smoke checks were run directly.
 
 ## Next
 
-- Configure a valid Anthropic key and verify available model identifiers with a bounded, low-cost request.
-- Run the full sitemap and screenshot batch, then record actual Claude quality, latency, token, and cost measurements.
-- Configure a valid Anthropic key and approved model/budget, then run bounded Claude text/vision workflows and two-model comparison measurements.
-- Install/enable a genuine local embedding runtime, then re-index cached content and verify paraphrase retrieval.
+- Restart/recover Docker Desktop if needed, verify all four health endpoints, and run the updated live evaluator in bounded Groq batches.
+- Retry only the 323 recorded failed sitemap URLs with the persisted job/checkpoint mechanism; do not repeat successful downloads.
+- Run the controlled semantic reindex in a worker/background batch after applying a resource limit, then verify persistence after container recreation.
+- Supply a vision-capable zero-cost provider or an approved local vision model before claiming screenshot understanding; currently the measured processed count is 0.

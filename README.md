@@ -4,7 +4,7 @@ ConsultIQ is a local-first, evidence-traceable AI consulting workspace. It combi
 
 ## Quick start
 
-Prerequisites: Python 3.10+, Node.js 20+, npm, and optionally Docker. Copy `.env.example` to `.env` and add `ANTHROPIC_API_KEY` only if Claude calls are desired. The local mock provider keeps development and tests deterministic.
+Prerequisites: Python 3.10+, Node.js 20+, npm, and optionally Docker. Copy `.env.example` to `.env`, set `AI_PROVIDER=groq`, and add the local `GROQ_API_KEY` for zero-cost live text calls. Anthropic remains an optional provider; no Anthropic key is required for the verified local/Groq path. Deterministic fallback remains explicitly labeled.
 
 ```powershell
 .\scripts\start.ps1
@@ -30,4 +30,6 @@ python evaluations/runners/full_eval.py
 
 This repository reports real execution results in `PROGRESS.md` and keeps external crawl/model evaluation status explicit.
 
-The Inbox service uses a persistent ignored state file for draft identity, feedback, approval streaks, and simulated sends. Knowledge ingestion stores article content and ingestion reports in SQLite; runtime databases and private logs are intentionally excluded from version control. Claude is optional: without `ANTHROPIC_API_KEY`, responses are explicitly marked local-grounded/deterministic.
+The Inbox service uses a persistent ignored state file for draft identity, feedback, approval streaks, and simulated sends. Knowledge ingestion stores article content, embedding cache data, and ingestion reports in SQLite; runtime databases and private logs are intentionally excluded from version control. Groq live responses expose the provider/model in API/UI metadata; if unavailable, responses are explicitly marked local-grounded/deterministic.
+
+The latest persisted crawl discovered 1,718 sitemap URLs and indexed 1,395, with 323 recorded failures and zero pending. FastEmbed CPU/ONNX retrieval is installed and a live query verified `fastembed-cpu`. Screenshot URLs are discovered and deduplicated, but screenshot vision processing is currently 0 because no vision-capable zero-cost Groq model was available.

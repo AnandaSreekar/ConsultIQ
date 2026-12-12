@@ -69,7 +69,7 @@ def semantic_embedding(text: str) -> list[float]:
     global _semantic_model
     if TextEmbedding is not None:
         if _semantic_model is None:
-            _semantic_model = TextEmbedding(model_name=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"))
+            _semantic_model = TextEmbedding(model_name=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"), cache_dir=os.getenv("EMBEDDING_CACHE_PATH", "/data/embedding-cache"))
         return semantic_embeddings([text])[0]
     return hash_embedding(text)
 
@@ -79,7 +79,7 @@ def semantic_embeddings(texts: list[str]) -> list[list[float]]:
     if TextEmbedding is None:
         return [hash_embedding(text) for text in texts]
     if _semantic_model is None:
-        _semantic_model = TextEmbedding(model_name=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"))
+        _semantic_model = TextEmbedding(model_name=os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"), cache_dir=os.getenv("EMBEDDING_CACHE_PATH", "/data/embedding-cache"))
     return [[round(float(value), 8) for value in vector] for vector in _semantic_model.embed(texts)]
 
 
@@ -130,7 +130,20 @@ def article_upsert(c: sqlite3.Connection, a: ArticleIn) -> str:
 
 
 async def claude_generate(system: str, user: str) -> tuple[str, dict[str, Any]]:
-    """Use Anthropic's Messages API when a key is configured."""
+    """Use the configured zero-cost provider, retaining Anthropic compatibility."""
+    provider = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
+    if provider == "groq":
+        key = os.getenv("GROQ_API_KEY", "").strip()
+        if not key:
+            raise RuntimeError("GROQ_API_KEY is not configured")
+        model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        body = {"model": model, "max_tokens": int(os.getenv("MAX_OUTPUT_TOKENS", "800")), "temperature": 0, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        async with httpx.AsyncClient(timeout=45) as client:
+            response = await client.post("https://api.groq.com/openai/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "content-type": "application/json"}, json=body)
+            response.raise_for_status(); data = response.json()
+        usage = data.get("usage", {}); input_tokens, output_tokens = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
+        c = conn(); c.execute("INSERT INTO usage(model,input_tokens,output_tokens,estimated_cost_usd,created_at) VALUES(?,?,?,?,?)", (model, input_tokens, output_tokens, 0, datetime.now(timezone.utc).isoformat())); c.commit(); c.close()
+        return str(data.get("choices", [{}])[0].get("message", {}).get("content", "")), {"provider": "groq", "model": model, "input_tokens": input_tokens, "output_tokens": output_tokens, "estimated_cost_usd": 0}
     key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not key:
         raise RuntimeError("ANTHROPIC_API_KEY is not configured")
@@ -293,7 +306,7 @@ async def query(req: QueryRequest) -> dict[str, Any]:
         answer, usage = "Based on the indexed documentation: " + " ".join(item["excerpt"] for item in evidence[:2]), {"provider": "local-grounded", "reason": str(exc)}
     except httpx.HTTPError as exc:
         return {"status": "provider_error", "answer": "The configured AI provider is unavailable; no model answer was generated.", "evidence": evidence, "provider": "anthropic_error", "error": str(exc)[:240], "escalation_recommended": True}
-    return {"status": "answered", "answer": answer, "evidence": evidence, "provider": usage.get("provider", "local-grounded"), "embedding_provider": embedding_provider, "usage": usage, "escalation_recommended": False}
+    return {"status": "answered", "answer": answer, "evidence": evidence, "provider": usage.get("provider", "local-grounded"), "model": usage.get("model"), "embedding_provider": embedding_provider, "usage": usage, "escalation_recommended": False}
 
 
 @app.post("/articles")
@@ -353,7 +366,7 @@ def resolve(escalation_id: int, payload: dict[str, str]) -> dict[str, Any]:
 
 @app.get("/metrics")
 def metrics() -> dict[str, Any]:
-    c = conn(); result = {"indexed_articles": c.execute("SELECT COUNT(*) FROM articles WHERE active=1").fetchone()[0], "pending_escalations": c.execute("SELECT COUNT(*) FROM escalations WHERE status='open'").fetchone()[0], "processed_screenshots": c.execute("SELECT COUNT(*) FROM screenshot_descriptions WHERE status='processed'").fetchone()[0], "api_cost_usd": c.execute("SELECT COALESCE(SUM(estimated_cost_usd),0) FROM usage").fetchone()[0]}; c.close(); return result
+    c = conn(); result = {"indexed_articles": c.execute("SELECT COUNT(*) FROM articles WHERE active=1").fetchone()[0], "pending_escalations": c.execute("SELECT COUNT(*) FROM escalations WHERE status='open'").fetchone()[0], "processed_screenshots": c.execute("SELECT COUNT(*) FROM screenshot_descriptions WHERE status='processed'").fetchone()[0], "api_cost_usd": c.execute("SELECT COALESCE(SUM(estimated_cost_usd),0) FROM usage").fetchone()[0], "provider": os.getenv("AI_PROVIDER", "anthropic") if os.getenv("AI_PROVIDER", "anthropic") != "anthropic" or os.getenv("ANTHROPIC_API_KEY") else "local-grounded", "model": os.getenv("GROQ_MODEL") if os.getenv("AI_PROVIDER", "").lower() == "groq" else os.getenv("ANTHROPIC_FAST_MODEL")}; c.close(); return result
 
 
 jobs: dict[str, asyncio.Task] = {}
@@ -381,5 +394,6 @@ def cancel_ingestion(job_id: str) -> dict[str, Any]:
 @app.post("/ingestion/{job_id}/resume")
 async def resume_ingestion(job_id: str, request: IngestionRequest = IngestionRequest()) -> dict[str, Any]:
     old = _job(job_id)
-    if old.get("status") not in {"cancelled", "failed"}: raise HTTPException(409, "job is not resumable")
+    if old.get("status") not in {"cancelled", "failed"} and not (old.get("status") == "running" and old.get("cancel_requested")):
+        raise HTTPException(409, "job is not resumable")
     return await ingestion(request.model_copy(update={"sitemap_url": old.get("sitemap_url")}))
