@@ -6,8 +6,10 @@ import json
 import os
 import sqlite3
 import asyncio
+import time
 import uuid
 import xml.etree.ElementTree as ET
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ import httpx
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 try:
@@ -27,7 +30,26 @@ ROOT = Path(__file__).resolve().parents[1]
 DB = Path(os.getenv("KNOWLEDGE_DB_PATH", str(ROOT / "knowledge.db")))
 DB.parent.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="ConsultIQ Knowledge Brain", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[item.strip() for item in os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",")], allow_methods=["*"], allow_headers=["*"])
+
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def public_rate_limit(request: Request, call_next):
+    """Bound public request volume so a free deployment cannot drain API quota."""
+    if request.url.path == "/health":
+        return await call_next(request)
+    limit = max(1, int(os.getenv("RATE_LIMIT_PER_MINUTE", "30")))
+    key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    bucket = _rate_buckets[key]
+    while bucket and now - bucket[0] >= 60:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        return JSONResponse(status_code=429, content={"detail": "rate limit exceeded; retry later"})
+    bucket.append(now)
+    return await call_next(request)
 
 
 class QueryRequest(BaseModel):
@@ -373,6 +395,8 @@ jobs: dict[str, asyncio.Task] = {}
 
 @app.post("/ingestion/run")
 async def ingestion(request: IngestionRequest = IngestionRequest()) -> dict[str, Any]:
+    if os.getenv("ALLOW_INGESTION", "true").lower() != "true":
+        raise HTTPException(403, "ingestion is disabled on the public deployment")
     sitemap_url = request.sitemap_url or os.getenv("KNOWLEDGE_SITEMAP_URL", "https://support.brilliantdirectories.com/support/sitemap.xml")
     job_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat(); c = conn(); c.execute("INSERT INTO ingestion_jobs(id,status,sitemap_url,created_at,updated_at,pending) VALUES(?,?,?,?,?,0)", (job_id, "queued", sitemap_url, now, now)); c.commit(); c.close()

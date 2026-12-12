@@ -6,7 +6,8 @@ import crypto from 'node:crypto';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
-app.use((req, res, next) => { res.header('Access-Control-Allow-Origin', 'http://localhost:5173'); res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS'); res.header('Access-Control-Allow-Headers', 'Content-Type'); if (req.method === 'OPTIONS') return res.sendStatus(204); next(); });
+const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
+app.use((req, res, next) => { res.header('Access-Control-Allow-Origin', frontendOrigin); res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS'); res.header('Access-Control-Allow-Headers', 'Content-Type, X-Groq-Model'); if (req.method === 'OPTIONS') return res.sendStatus(204); next(); });
 const knowledgeUrl = process.env.KNOWLEDGE_API_URL ?? 'http://localhost:8001';
 const Email = z.object({ subject: z.string().min(1), body: z.string().min(1), sender: z.string().email().optional() });
 type Review = { id: string; draftId: string; category: string; original: string; final: string; outcome: 'approved' | 'edited' | 'rejected'; deliverySucceeded: boolean; reason?: string; createdAt: string };

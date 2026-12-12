@@ -1,0 +1,94 @@
+# Render free-tier topology for the four-service Compose architecture.
+# Each web service is one Free instance (0.1 CPU / 512 MB). Render's shared
+# allowance is 750 Free instance-hours/month, so four always-on services are
+# not sustainable at $0; let services spin down or deploy only the services
+# needed for a demo. Free filesystems are ephemeral and must not be treated as
+# durable storage.
+services:
+  - type: web
+    name: consultiq-knowledge
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: task1-knowledge-brain
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: AI_PROVIDER
+        value: groq
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: GROQ_API_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
+        value: https://consultiq-frontend.onrender.com
+      - key: ALLOW_INGESTION
+        value: "false"
+      - key: KNOWLEDGE_DB_PATH
+        value: /tmp/knowledge.db
+      - key: EMBEDDING_CACHE_PATH
+        value: /tmp/embedding-cache
+      - key: MAX_OUTPUT_TOKENS
+        value: "800"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
+
+  - type: web
+    name: consultiq-inbox
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: task2-inbox-agent
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: FRONTEND_ORIGIN
+        value: https://consultiq-frontend.onrender.com
+      - key: KNOWLEDGE_API_URL
+        value: https://consultiq-knowledge.onrender.com
+      - key: INBOX_STATE_FILE
+        value: /tmp/inbox-state.json
+
+  - type: web
+    name: consultiq-meeting
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: task3-meeting-to-scope
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: FRONTEND_ORIGIN
+        value: https://consultiq-frontend.onrender.com
+      - key: KNOWLEDGE_API_URL
+        value: https://consultiq-knowledge.onrender.com
+      - key: MEETING_DB_PATH
+        value: /tmp/projects.db
+
+  - type: web
+    name: consultiq-frontend
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: frontend
+    dockerfilePath: Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: VITE_KNOWLEDGE_URL
+        value: https://consultiq-knowledge.onrender.com
+      - key: VITE_INBOX_URL
+        value: https://consultiq-inbox.onrender.com
+      - key: VITE_MEETING_URL
+        value: https://consultiq-meeting.onrender.com

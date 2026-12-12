@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="ConsultIQ Meeting to Scope", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[item.strip() for item in os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",")], allow_methods=["*"], allow_headers=["*"])
 KNOWLEDGE = os.getenv("KNOWLEDGE_API_URL", "http://localhost:8001")
 DB = Path(os.getenv("MEETING_DB_PATH", str(Path(__file__).resolve().parents[1] / "projects.db")))
 DB.parent.mkdir(parents=True, exist_ok=True)

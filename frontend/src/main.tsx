@@ -3,9 +3,9 @@ import { Activity, Brain, CheckCircle2, FileText, Mail, ShieldCheck } from 'luci
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
-const KNOWLEDGE = 'http://localhost:8001';
-const INBOX = 'http://localhost:8002';
-const MEETING = 'http://localhost:8003';
+const KNOWLEDGE = import.meta.env.VITE_KNOWLEDGE_URL || 'http://localhost:8001';
+const INBOX = import.meta.env.VITE_INBOX_URL || 'http://localhost:8002';
+const MEETING = import.meta.env.VITE_MEETING_URL || 'http://localhost:8003';
 const services = [{ name: 'Knowledge Brain', url: `${KNOWLEDGE}/health`, icon: Brain }, { name: 'Inbox Agent', url: `${INBOX}/health`, icon: Mail }, { name: 'Meeting to Scope', url: `${MEETING}/health`, icon: FileText }];
 type Page = 'Overview' | 'Knowledge Brain' | 'Inbox Agent' | 'Meeting to Scope' | 'Human Approvals' | 'Evaluations' | 'Activity Logs' | 'Settings';
 type Json = Record<string, any>;
