@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -129,14 +129,14 @@ def article_upsert(c: sqlite3.Connection, a: ArticleIn) -> str:
     return article_id
 
 
-async def claude_generate(system: str, user: str) -> tuple[str, dict[str, Any]]:
+async def claude_generate(system: str, user: str, model_override: str | None = None) -> tuple[str, dict[str, Any]]:
     """Use the configured zero-cost provider, retaining Anthropic compatibility."""
     provider = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
     if provider == "groq":
         key = os.getenv("GROQ_API_KEY", "").strip()
         if not key:
             raise RuntimeError("GROQ_API_KEY is not configured")
-        model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        model = model_override or os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
         body = {"model": model, "max_tokens": int(os.getenv("MAX_OUTPUT_TOKENS", "800")), "temperature": 0, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         async with httpx.AsyncClient(timeout=45) as client:
             response = await client.post("https://api.groq.com/openai/v1/chat/completions", headers={"Authorization": f"Bearer {key}", "content-type": "application/json"}, json=body)
@@ -280,7 +280,7 @@ def health() -> dict[str, Any]:
 
 
 @app.post("/query")
-async def query(req: QueryRequest) -> dict[str, Any]:
+async def query(req: QueryRequest, request: Request) -> dict[str, Any]:
     c = conn(); stopwords = {"what", "how", "the", "is", "are", "can", "does", "do", "for", "and", "with", "from", "this", "that"}; terms = [t.lower().strip("?!.,") for t in req.question.split() if len(t) > 2 and t.lower() not in stopwords]
     try:
         query_vector = semantic_embedding(req.question)
@@ -301,7 +301,7 @@ async def query(req: QueryRequest) -> dict[str, Any]:
         return {"status": "insufficient_evidence", "answer": "I could not find supporting documentation for that question.", "evidence": [], "escalation_recommended": True}
     grounded_context = "\n".join(f"[{item['title']}] {item['excerpt']} Source: {item['source_url']}" for item in evidence)
     try:
-        answer, usage = await claude_generate("Answer only from the supplied evidence. Cite source URLs inline. If evidence is insufficient, say so.", f"Question: {req.question}\nEvidence:\n{grounded_context}")
+        answer, usage = await claude_generate("Answer only from the supplied evidence. Cite source URLs inline. If evidence is insufficient, say so.", f"Question: {req.question}\nEvidence:\n{grounded_context}", request.headers.get("x-groq-model"))
     except RuntimeError as exc:
         answer, usage = "Based on the indexed documentation: " + " ".join(item["excerpt"] for item in evidence[:2]), {"provider": "local-grounded", "reason": str(exc)}
     except httpx.HTTPError as exc:

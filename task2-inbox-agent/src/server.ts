@@ -24,7 +24,9 @@ app.post('/draft', async (req, res) => {
   const email = parsed.data;
   const risk = /refund|password|payment|security|legal/i.test(`${email.subject} ${email.body}`) ? 'high' : 'normal';
   try {
-    const response = await fetch(`${knowledgeUrl}/query`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: `${email.subject}\n${email.body}` }) });
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (typeof req.headers['x-groq-model'] === 'string') headers['x-groq-model'] = req.headers['x-groq-model'];
+    const response = await fetch(`${knowledgeUrl}/query`, { method: 'POST', headers, body: JSON.stringify({ question: `${email.subject}\n${email.body}` }) });
     const evidence = await response.json() as { status: string; answer: string; evidence: unknown[] };
     const draft = evidence.status === 'answered' ? `Thanks for reaching out. ${evidence.answer}\n\nPlease let us know if you need help with the next step.` : 'Thanks for reaching out. A specialist will review this request and follow up.';
     const category = risk === 'high' ? 'sensitive' : 'product-support';

@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -53,12 +53,13 @@ def contradictions(reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 findings.append({"requirements": [left["id"], right["id"]], "reason": "overlapping requirement language has conflicting negation", "overlap": sorted(overlap)})
     return findings
 
-async def feasibility(reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def feasibility(reqs: list[dict[str, Any]], model_override: str | None = None) -> list[dict[str, Any]]:
     output = []
     async with httpx.AsyncClient(timeout=5) as client:
         for req in reqs:
             try:
-                response = await client.post(f"{KNOWLEDGE}/query", json={"question": req["text"], "top_k": 3})
+                headers = {"x-groq-model": model_override} if model_override else {}
+                response = await client.post(f"{KNOWLEDGE}/query", headers=headers, json={"question": req["text"], "top_k": 3})
                 data = response.json()
                 req = {**req, "evidence": data.get("evidence", []), "feasibility": "documented" if data.get("status") == "answered" else "requires clarification"}
             except httpx.HTTPError:
@@ -70,9 +71,9 @@ async def feasibility(reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def health(): return {"status": "ok", "service": "meeting-to-scope", "knowledge_api": KNOWLEDGE}
 
 @app.post('/analyze')
-async def analyze(payload: ScopeRequest):
+async def analyze(payload: ScopeRequest, request: Request | None = None):
     extracted = requirements(payload.transcript)
-    checked = await feasibility(extracted)
+    checked = await feasibility(extracted, request.headers.get("x-groq-model") if request else None)
     contradiction_findings = contradictions(checked)
     ambiguities = [r["id"] for r in checked if r.get("ambiguous")]
     tasks = [{"task_id": f"TASK-{i:03d}", "description": r["text"], "requirement_id": r["id"], "low_hours": 2 if r["classification"] == "Existing configuration" else 8, "likely_hours": 4 if r["classification"] == "Existing configuration" else 16, "high_hours": 8 if r["classification"] == "Existing configuration" else 28, "dependencies": []} for i, r in enumerate(checked, 1)]

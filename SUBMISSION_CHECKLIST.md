@@ -27,7 +27,19 @@ The Knowledge data, FastEmbed cache, Inbox state, and Meeting projects use named
 
 ## Evaluation resume
 
-After the Groq free-tier quota resets, run the existing bounded evaluator from the repository root and save each result immediately. The previous 75/75 score is deterministic; it must remain separate from live model scores. Do not count fallback or mock responses as live evaluations.
+The resumable two-model runner is [live_two_model_eval.py](./evaluations/runners/live_two_model_eval.py). First run a three-case pilot per model after the quota resets:
+
+```powershell
+python evaluations/runners/live_two_model_eval.py --models openai/gpt-oss-20b qwen/qwen3.8-27b --limit 3
+```
+
+Then resume/complete the corpus with:
+
+```powershell
+python evaluations/runners/live_two_model_eval.py --models openai/gpt-oss-20b qwen/qwen3.8-27b
+```
+
+Results are checkpointed after every case at `evaluations/results/live-two-model.json`; rerunning the same command skips completed `(model, case)` pairs. The previous 75/75 score is deterministic and must remain separate from live model scores. Do not count fallback or mock responses as live evaluations.
 
 ## Publication and history
 
@@ -36,3 +48,27 @@ After the Groq free-tier quota resets, run the existing bounded evaluator from t
 - Publish only the isolated ConsultIQ repository, not the parent Desktop repository.
 - Do not push until the student authorizes the remote and confirms the final submission branch.
 - Export the AI coding history/chat transcript required by the course platform separately; do not commit private session attachments or credentials.
+
+## GitHub publication commands
+
+Run these only after the student creates the destination repository and confirms its URL:
+
+```powershell
+git remote add origin https://github.com/<student>/<consultiq-repository>.git
+git branch -M main
+git push -u origin main
+```
+
+Before pushing, verify:
+
+```powershell
+git status --short
+git ls-files | Select-String '\.env$|node_modules|__pycache__|\.venv|\.db$|\.sqlite$'
+git log --oneline --decorate -5
+```
+
+The second command should produce no matches.
+
+## Codex conversation history export
+
+Use the Codex client’s conversation/session menu to export or copy the complete conversation transcript required by the course. Save the export outside the repository or in a course-designated private location. Review it for API keys, `.env` contents, private attachments, and assessment materials before submission; never commit or publish those items. If the course requires AI coding history rather than a chat transcript, export the session’s tool/action history from the same client and submit it through the course portal, not GitHub.
