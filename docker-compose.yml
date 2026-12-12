@@ -1,0 +1,53 @@
+services:
+  knowledge:
+    build: ./task1-knowledge-brain
+    ports: ["8001:8001"]
+    env_file: .env
+    environment:
+      KNOWLEDGE_DB_PATH: /data/knowledge.db
+    volumes:
+      - knowledge_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  inbox:
+    build: ./task2-inbox-agent
+    ports: ["8002:8002"]
+    environment:
+      PORT: 8002
+      KNOWLEDGE_API_URL: http://knowledge:8001
+      INBOX_STATE_FILE: /data/inbox-state.json
+    volumes:
+      - inbox_data:/data
+    depends_on:
+      knowledge:
+        condition: service_healthy
+  meeting:
+    build: ./task3-meeting-to-scope
+    ports: ["8003:8003"]
+    environment:
+      PORT: 8003
+      KNOWLEDGE_API_URL: http://knowledge:8001
+      MEETING_DB_PATH: /data/projects.db
+    volumes:
+      - meeting_data:/data
+    depends_on:
+      knowledge:
+        condition: service_healthy
+  frontend:
+    build: ./frontend
+    ports: ["5173:5173"]
+    depends_on:
+      knowledge:
+        condition: service_healthy
+      inbox:
+        condition: service_started
+      meeting:
+        condition: service_started
+
+volumes:
+  knowledge_data:
+  inbox_data:
+  meeting_data:

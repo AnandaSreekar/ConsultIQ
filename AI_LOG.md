@@ -1,0 +1,7 @@
+# AI development log
+
+This file records implementation decisions made during the current build. The local deterministic provider was chosen so tests do not consume credits or masquerade as Claude evaluations. A test-discovery issue was corrected by adding service-local pytest paths. A frontend build failure was corrected by declaring React type packages. A browser smoke pass found and fixed missing CORS headers. Inbox feedback was tightened to persisted draft IDs, server-verified delivery-qualified approvals, duplicate neutrality, and server-issued send validation. Meeting extraction now records ambiguities and overlapping-negation contradictions. The full deterministic corpus now contains 75 cases and passes 75/75. Knowledge ingestion was then moved to a persistent background job with URL checkpoints and bounded retries; its live 500-page run completed with 13 failed URLs retained for retry.
+
+Claude status: `ANTHROPIC_API_KEY` was checked without exposing its value and is absent/empty. No network model request was attempted with an invalid credential, so Claude usage and cost are both 0 for this run. The optional Claude Messages and vision integrations remain available once the student supplies a valid key and confirms the model/budget.
+
+Student-dependent item: the required genuine example of a student rejecting or correcting an AI suggestion is pending student input and is intentionally not fabricated.

@@ -1,0 +1,3 @@
+[00:00] Client: We need a checkout flow with payment integration.
+[00:35] Client: Customers should receive an order notification.
+[01:20] Client: Please identify dependencies and payment-provider responsibilities.

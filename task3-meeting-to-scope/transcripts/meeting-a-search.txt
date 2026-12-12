@@ -1,0 +1,3 @@
+[00:00] Client: We need better website search with category filters.
+[00:32] Client: It must work well on mobile.
+[01:10] Consultant: We should confirm the current search settings and test acceptance criteria.
