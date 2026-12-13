@@ -78,6 +78,9 @@ Phase 0 through Dockerized integration and the current implementation slice are 
 - Added button loading/disabled states, visible status colors, keyboard focus states, responsive approval cards, and inline Activity Log feedback. Native alerts were removed from normal workflows.
 - Focused verification: frontend production build passed; Knowledge tests 2/2 passed; Meeting tests 1/1 passed after correcting a test-compatible optional model argument. Combined pytest collection remains unsuitable because both test folders use `test_api.py`; they pass when run separately.
 - Docker Desktop was unavailable during this local pass, so no local image rebuild was run. Public Render redeployment verification remains required after push.
+- After deployment, the unsupported NASA satellite-control question exposed a generic-brand lexical false positive; adding brand/generic retrieval stopwords changed it to `insufficient_evidence` with the required human-review message. A genuine escalation was created and displayed in the public Human Approvals page with status, reason, source, and expert-response control.
+- Public post-deploy timings: Knowledge health 826 ms, Inbox health 712 ms, Meeting health 815 ms, Frontend 1133 ms; unsupported query 8045 ms during cold/provider work; cached supported query 692 ms first and 749 ms second with `cache_hit=true`. Meeting analysis completed in 4027 ms and export returned a valid Markdown document.
+- Public browser verification confirmed all three services show `ok`, indexed articles display 3, the Human Approvals queue displays the real NASA escalation, and no native browser alert remains in the production bundle.
 
 - Restart/recover Docker Desktop if needed, verify all four health endpoints, and run the updated live evaluator in bounded Groq batches.
 - Retry only the 323 recorded failed sitemap URLs with the persisted job/checkpoint mechanism; do not repeat successful downloads.
