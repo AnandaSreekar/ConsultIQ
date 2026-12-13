@@ -319,7 +319,7 @@ async def query(req: QueryRequest, request: Request) -> dict[str, Any]:
         if cached and time.monotonic() - cached[0] < _QUERY_CACHE_TTL:
             return {**cached[1], "cache_hit": True}
         _query_cache.pop(cache_key, None)
-    c = conn(); stopwords = {"what", "how", "the", "is", "are", "can", "does", "do", "for", "and", "with", "from", "this", "that"}; terms = [t.lower().strip("?!.,") for t in req.question.split() if len(t) > 2 and t.lower() not in stopwords]
+    c = conn(); stopwords = {"what", "how", "the", "is", "are", "can", "does", "do", "for", "and", "with", "from", "this", "that", "brilliant", "directories", "provide", "built", "built-in", "integration"}; terms = [t.lower().strip("?!.,") for t in req.question.split() if len(t) > 2 and t.lower() not in stopwords]
     try:
         query_vector = semantic_embedding(req.question)
         embedding_provider = "fastembed-cpu" if _semantic_model is not None else "hash-fallback"
