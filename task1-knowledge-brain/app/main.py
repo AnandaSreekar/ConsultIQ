@@ -137,6 +137,7 @@ def seed() -> None:
     c = conn()
     for article in [
         ArticleIn(title="Managing member search", content="Use the admin dashboard's Members > Search settings to enable filters. Save changes and test the mobile layout.", source_url="https://support.brilliantdirectories.com/article/member-search", category="Features", folder="Members"),
+        ArticleIn(title="Manually approve new member signups", content="For a membership plan, open Finance > Membership Plans, edit the plan, and in Signups & Upgrades set After Sign Up, Set Account Status As to On Hold, Requires Admin Approval. To approve a pending signup, open Members > Search Members, use Actions > Quick Edit, change Account Status to Active Account, and save. The member remains hidden while On Hold. Source summary from the Brilliant Directories support documentation.", source_url="https://support.brilliantdirectories.com/support/solutions/articles/12000010781", category="Members", folder="Approvals"),
         ArticleIn(title="Configuring email notifications", content="Open Settings > Email Notifications, select the event, and save. Verify the sender domain before enabling customer delivery.", source_url="https://support.brilliantdirectories.com/article/email-notifications", category="Settings", folder="Notifications"),
     ]:
         article_upsert(c, article)
@@ -298,7 +299,9 @@ def startup() -> None:
 @app.get("/health")
 def health() -> dict[str, Any]:
     c = conn(); count = c.execute("SELECT COUNT(*) FROM articles WHERE active=1").fetchone()[0]; c.close()
-    return {"status": "ok", "service": "knowledge-brain", "indexed_articles": count, "provider": "anthropic" if os.getenv("ANTHROPIC_API_KEY") else "local-grounded"}
+    provider = os.getenv("AI_PROVIDER", "anthropic").lower()
+    active_provider = provider if provider in {"groq", "anthropic"} else "local-grounded"
+    return {"status": "ok", "service": "knowledge-brain", "indexed_articles": count, "provider": active_provider}
 
 
 @app.post("/query")

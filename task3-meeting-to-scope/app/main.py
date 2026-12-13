@@ -55,15 +55,19 @@ def contradictions(reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 async def feasibility(reqs: list[dict[str, Any]], model_override: str | None = None) -> list[dict[str, Any]]:
     output = []
-    async with httpx.AsyncClient(timeout=5) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
         for req in reqs:
-            try:
-                headers = {"x-groq-model": model_override} if model_override else {}
-                response = await client.post(f"{KNOWLEDGE}/query", headers=headers, json={"question": req["text"], "top_k": 3})
-                data = response.json()
-                req = {**req, "evidence": data.get("evidence", []), "feasibility": "documented" if data.get("status") == "answered" else "requires clarification"}
-            except httpx.HTTPError:
-                req = {**req, "evidence": [], "feasibility": "knowledge service unavailable"}
+            headers = {"x-groq-model": model_override} if model_override else {}
+            for attempt in range(2):
+                try:
+                    response = await client.post(f"{KNOWLEDGE}/query", headers=headers, json={"question": req["text"], "top_k": 3})
+                    response.raise_for_status()
+                    data = response.json()
+                    req = {**req, "evidence": data.get("evidence", []), "feasibility": "documented" if data.get("status") == "answered" else "requires clarification"}
+                    break
+                except (httpx.HTTPError, ValueError):
+                    if attempt == 1:
+                        req = {**req, "evidence": [], "feasibility": "knowledge service unavailable"}
             output.append(req)
     return output
 

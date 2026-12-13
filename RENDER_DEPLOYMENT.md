@@ -26,6 +26,8 @@ Render Free web services provide 512 MB RAM and 0.1 CPU, spin down after inactiv
 
 `ALLOW_INGESTION=false` prevents public visitors from starting expensive crawling jobs. Knowledge requests are also bounded to 30 per minute per client IP, and Groq output tokens are capped at 800. These are basic quota guards, not a replacement for authentication or production abuse protection. A production deployment requiring durable knowledge, always-on APIs, or persistent user state needs a paid disk/database or an external free database whose current terms are independently verified.
 
+The frontend writes its three HTTPS backend URLs into `dist/runtime-config.js` when the container starts. This avoids relying on Vite build-time injection, which is not guaranteed by Render's Docker build environment. The public image includes a small, cited deployment seed for member approvals, member search, and email notifications; the full local crawl remains local because Render Free storage is ephemeral.
+
 ## Local validation
 
 ```powershell
