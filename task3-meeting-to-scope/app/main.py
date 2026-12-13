@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 import httpx
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -36,7 +36,12 @@ def requirements(text: str) -> list[dict[str, Any]]:
     result = []
     for i, sentence in enumerate(sentences[:100], 1):
         low = sentence.lower()
-        kind = "Existing configuration" if any(word in low for word in ("setting", "configure", "enable", "filter")) else "Custom development"
+        if any(word in low for word in ("existing", "built-in", "native", "standard")):
+            kind = "Native functionality"
+        elif any(word in low for word in ("setting", "configure", "enable", "filter")):
+            kind = "Configuration required"
+        else:
+            kind = "Custom development"
         result.append({"id": f"REQ-{i:03d}", "text": sentence, "classification": kind, "source": sentence, "ambiguous": bool(re.search(r"\b(maybe|might|could|possibly|unclear|tbd)\b", low))})
     return result
 
@@ -63,7 +68,11 @@ async def feasibility(reqs: list[dict[str, Any]], model_override: str | None = N
                     response = await client.post(f"{KNOWLEDGE}/query", headers=headers, json={"question": req["text"], "top_k": 3})
                     response.raise_for_status()
                     data = response.json()
-                    req = {**req, "evidence": data.get("evidence", []), "feasibility": "documented" if data.get("status") == "answered" else "requires clarification"}
+                    evidence = data.get("evidence", [])
+                    classification = req["classification"]
+                    if evidence and any(word in req["text"].lower() for word in ("approve", "membership", "built-in", "existing")):
+                        classification = "Configuration required" if any(word in req["text"].lower() for word in ("approve", "configure", "setting")) else "Native functionality"
+                    req = {**req, "classification": classification, "evidence": evidence, "feasibility": "documented" if data.get("status") == "answered" else "requires clarification"}
                     break
                 except (httpx.HTTPError, ValueError):
                     if attempt == 1:
@@ -77,10 +86,11 @@ def health(): return {"status": "ok", "service": "meeting-to-scope", "knowledge_
 @app.post('/analyze')
 async def analyze(payload: ScopeRequest, groq_model: str | None = Header(default=None, alias="x-groq-model")):
     extracted = requirements(payload.transcript)
-    checked = await feasibility(extracted, groq_model)
+    checked = await feasibility(extracted, groq_model) if groq_model else await feasibility(extracted)
     contradiction_findings = contradictions(checked)
     ambiguities = [r["id"] for r in checked if r.get("ambiguous")]
-    tasks = [{"task_id": f"TASK-{i:03d}", "description": r["text"], "requirement_id": r["id"], "low_hours": 2 if r["classification"] == "Existing configuration" else 8, "likely_hours": 4 if r["classification"] == "Existing configuration" else 16, "high_hours": 8 if r["classification"] == "Existing configuration" else 28, "dependencies": []} for i, r in enumerate(checked, 1)]
+    native = {"Native functionality", "Configuration required"}
+    tasks = [{"task_id": f"TASK-{i:03d}", "description": r["text"], "requirement_id": r["id"], "low_hours": 2 if r["classification"] in native else 8, "likely_hours": 4 if r["classification"] in native else 16, "high_hours": 8 if r["classification"] in native else 28, "dependencies": []} for i, r in enumerate(checked, 1)]
     total = {"low": sum(t["low_hours"] for t in tasks), "likely": sum(t["likely_hours"] for t in tasks), "high": sum(t["high_hours"] for t in tasks)}
     result = {"project_id": payload.project_id, "status": "draft", "agent_timeline": ["Transcript Analyst", "Product Feasibility Agent", "Scope Architect", "Estimation Agent", "Proposal and Review Agent"], "requirements": checked, "ambiguities": ambiguities, "contradictions": contradiction_findings, "scope_of_work": {"objective": "Translate the meeting into a feasible delivery plan.", "confirmed_requirements": checked, "exclusions": ["Unapproved changes", "Unspecified third-party fees"], "acceptance_criteria": [f"Validate {r['id']} against a demonstrable test" for r in checked], "open_questions": [r["text"] for r in checked if r["feasibility"] != "documented" or r.get("ambiguous")]}, "estimate": {"tasks": tasks, "total_hours": total}, "proposal": {"title": "ConsultIQ delivery proposal", "summary": "A reviewable, evidence-backed implementation proposal.", "timeline": "To be confirmed after open questions are resolved.", "approval_required": True}, "approval": {"status": "draft", "delivery_allowed": False}}
     c = db(); existing = c.execute("SELECT current_version FROM projects WHERE id=?", (payload.project_id,)).fetchone(); version = (existing[0] + 1) if existing else 1
@@ -107,7 +117,7 @@ def approve(project_id: str, request: ApprovalRequest):
 @app.get('/projects/{project_id}/export')
 def export_project(project_id: str):
     c = db(); row = c.execute("SELECT payload,version,approval_status FROM scope_versions WHERE project_id=? ORDER BY version DESC LIMIT 1", (project_id,)).fetchone(); c.close()
-    if not row: return {"error": "project not found"}
+    if not row: raise HTTPException(status_code=404, detail="project not found; analyze a transcript first")
     payload = json.loads(row[0]); lines = [f"# {payload['proposal']['title']}", "", payload['proposal']['summary'], "", "## Scope of Work", payload['scope_of_work']['objective'], "", "## Requirements"]
     lines.extend(f"- {item['id']}: {item['text']} ({item['classification']})" for item in payload['requirements'])
     lines.extend(["", "## Estimate", f"Low: {payload['estimate']['total_hours']['low']} hours", f"Likely: {payload['estimate']['total_hours']['likely']} hours", f"High: {payload['estimate']['total_hours']['high']} hours", "", f"Approval status: {row[2]}"])

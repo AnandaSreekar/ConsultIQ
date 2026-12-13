@@ -76,6 +76,8 @@ class IngestionRequest(BaseModel):
 
 
 _semantic_model: Any = None
+_query_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_QUERY_CACHE_TTL = max(1, int(os.getenv("QUERY_CACHE_TTL_SECONDS", "300")))
 
 def hash_embedding(text: str, dimensions: int = 32) -> list[float]:
     vector = [0.0] * dimensions
@@ -150,6 +152,10 @@ def article_upsert(c: sqlite3.Connection, a: ArticleIn) -> str:
     article_id = digest[:16]
     c.execute("INSERT INTO articles(id,title,content,source_url,category,folder,screenshots,hash,updated_at,embedding) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,content=excluded.content,source_url=excluded.source_url,category=excluded.category,folder=excluded.folder,screenshots=excluded.screenshots,hash=excluded.hash,updated_at=excluded.updated_at,active=1,embedding=excluded.embedding", (article_id, a.title, a.content, a.source_url, a.category, a.folder, "|".join(a.screenshot_urls), digest, datetime.now(timezone.utc).isoformat(), json.dumps(storage_embedding(f"{a.title} {a.content}"))))
     return article_id
+
+
+def invalidate_query_cache() -> None:
+    _query_cache.clear()
 
 
 async def claude_generate(system: str, user: str, model_override: str | None = None) -> tuple[str, dict[str, Any]]:
@@ -306,6 +312,13 @@ def health() -> dict[str, Any]:
 
 @app.post("/query")
 async def query(req: QueryRequest, request: Request) -> dict[str, Any]:
+    cache_key = json.dumps({"question": req.question.strip(), "top_k": req.top_k, "provider": os.getenv("AI_PROVIDER", "anthropic"), "model": request.headers.get("x-groq-model")}, sort_keys=True)
+    cache_allowed = not req.conversation and request.headers.get("x-no-cache", "").lower() != "true"
+    if cache_allowed:
+        cached = _query_cache.get(cache_key)
+        if cached and time.monotonic() - cached[0] < _QUERY_CACHE_TTL:
+            return {**cached[1], "cache_hit": True}
+        _query_cache.pop(cache_key, None)
     c = conn(); stopwords = {"what", "how", "the", "is", "are", "can", "does", "do", "for", "and", "with", "from", "this", "that"}; terms = [t.lower().strip("?!.,") for t in req.question.split() if len(t) > 2 and t.lower() not in stopwords]
     try:
         query_vector = semantic_embedding(req.question)
@@ -323,7 +336,9 @@ async def query(req: QueryRequest, request: Request) -> dict[str, Any]:
     scored.sort(key=lambda x: x[0], reverse=True)
     evidence = [{"article_id": r["id"], "title": r["title"], "excerpt": r["content"], "source_url": r["source_url"], "screenshot_urls": r["screenshots"].split("|") if r["screenshots"] else [], "score": s} for s, r in scored[:req.top_k]]
     if not evidence:
-        return {"status": "insufficient_evidence", "answer": "I could not find supporting documentation for that question.", "evidence": [], "escalation_recommended": True}
+        result = {"status": "insufficient_evidence", "answer": "I couldn't find sufficient information in the available documentation. This question requires human review.", "evidence": [], "escalation_recommended": True}
+        if cache_allowed: _query_cache[cache_key] = (time.monotonic(), result)
+        return result
     grounded_context = "\n".join(f"[{item['title']}] {item['excerpt']} Source: {item['source_url']}" for item in evidence)
     try:
         answer, usage = await claude_generate("Answer only from the supplied evidence. Cite source URLs inline. If evidence is insufficient, say so.", f"Question: {req.question}\nEvidence:\n{grounded_context}", request.headers.get("x-groq-model"))
@@ -332,13 +347,17 @@ async def query(req: QueryRequest, request: Request) -> dict[str, Any]:
     except httpx.HTTPError as exc:
         configured_provider = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
         configured_model = os.getenv("GROQ_MODEL") if configured_provider == "groq" else os.getenv("ANTHROPIC_FAST_MODEL")
-        return {"status": "provider_error", "answer": "The configured AI provider is unavailable; no model answer was generated.", "evidence": evidence, "provider": f"{configured_provider}_error", "model": configured_model, "error": str(exc)[:240], "retryable": "429" in str(exc) or "5" in str(getattr(exc, "response", "")), "escalation_recommended": True}
-    return {"status": "answered", "answer": answer, "evidence": evidence, "provider": usage.get("provider", "local-grounded"), "model": usage.get("model"), "embedding_provider": embedding_provider, "usage": usage, "escalation_recommended": False}
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+        result = {"status": "provider_error", "answer": "The AI provider could not complete this request. Please retry; no model answer was generated.", "evidence": evidence, "provider": f"{configured_provider}_error", "model": configured_model, "error_code": "rate_limited" if status_code == 429 else "provider_unavailable", "retryable": status_code == 429 or status_code is None, "escalation_recommended": False}
+        return result
+    result = {"status": "answered", "answer": answer, "evidence": evidence, "provider": usage.get("provider", "local-grounded"), "model": usage.get("model"), "embedding_provider": embedding_provider, "usage": usage, "escalation_recommended": False, "cache_hit": False}
+    if cache_allowed: _query_cache[cache_key] = (time.monotonic(), result)
+    return result
 
 
 @app.post("/articles")
 def add_article(article: ArticleIn) -> dict[str, str]:
-    c = conn(); article_id = article_upsert(c, article); c.commit(); c.close(); return {"id": article_id, "status": "indexed"}
+    c = conn(); article_id = article_upsert(c, article); c.commit(); c.close(); invalidate_query_cache(); return {"id": article_id, "status": "indexed"}
 
 
 @app.post("/embeddings/reindex")
@@ -386,6 +405,7 @@ def resolve(escalation_id: int, payload: dict[str, str]) -> dict[str, Any]:
     if not row: raise HTTPException(404, "escalation not found")
     c.execute("UPDATE escalations SET answer=?,status='resolved' WHERE id=?", (answer, escalation_id)); c.commit(); c.close()
     add_article(ArticleIn(title=f"Expert answer: {row['question'][:80]}", content=answer, source_url=f"local://expert/{escalation_id}", category="Expert knowledge"))
+    invalidate_query_cache()
     return {"id": escalation_id, "status": "resolved"}
 
 

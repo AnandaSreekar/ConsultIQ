@@ -68,6 +68,17 @@ Phase 0 through Dockerized integration and the current implementation slice are 
 
 ## Next
 
+## Final UX/reliability pass (2026-12-13)
+
+- Replaced the Human Approvals alert-only flow with inline escalation, Inbox feedback, and Meeting proposal records; added expert-answer, proposal approve/reject, loading, retry, empty-state, and non-blocking toast controls.
+- Added structured insufficient-evidence messaging and escalation creation for unsupported Knowledge questions; provider/rate-limit failures remain distinct and retryable.
+- Added bounded Knowledge query caching for non-private questions with invalidation after article/expert updates. Private conversation requests remain uncached.
+- Improved Meeting classification using retrieved evidence (`Native functionality`, `Configuration required`, `Custom development`, and `Requires clarification`) and made estimate arithmetic follow classification.
+- Fixed Meeting export to use the analyzed project ID, require successful analysis, validate HTTP errors/content, and return a proper 404 for missing projects.
+- Added button loading/disabled states, visible status colors, keyboard focus states, responsive approval cards, and inline Activity Log feedback. Native alerts were removed from normal workflows.
+- Focused verification: frontend production build passed; Knowledge tests 2/2 passed; Meeting tests 1/1 passed after correcting a test-compatible optional model argument. Combined pytest collection remains unsuitable because both test folders use `test_api.py`; they pass when run separately.
+- Docker Desktop was unavailable during this local pass, so no local image rebuild was run. Public Render redeployment verification remains required after push.
+
 - Restart/recover Docker Desktop if needed, verify all four health endpoints, and run the updated live evaluator in bounded Groq batches.
 - Retry only the 323 recorded failed sitemap URLs with the persisted job/checkpoint mechanism; do not repeat successful downloads.
 - Run the controlled semantic reindex in a worker/background batch after applying a resource limit, then verify persistence after container recreation.
