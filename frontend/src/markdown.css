@@ -1,0 +1,22 @@
+.markdown-response h1,
+.markdown-response h2,
+.markdown-response h3,
+.markdown-response h4 { color: #203354; line-height: 1.25; margin: 16px 0 8px; }
+.markdown-response h1 { font-size: 22px; }
+.markdown-response h2 { font-size: 19px; }
+.markdown-response h3 { font-size: 16px; }
+.markdown-response p { margin: 9px 0; line-height: 1.6; }
+.markdown-response ul,
+.markdown-response ol { margin: 10px 0 14px; padding-left: 24px; }
+.markdown-response li { margin: 5px 0; line-height: 1.5; }
+.markdown-response a { color: #315bc8; text-decoration: underline; }
+.markdown-response code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; background: #eaf0fb; border-radius: 4px; padding: 2px 5px; font-size: .9em; }
+.markdown-response pre { overflow: auto; background: #203354; color: #f8fafc; padding: 14px; border-radius: 8px; margin: 12px 0; }
+.markdown-response pre code { background: transparent; padding: 0; color: inherit; }
+.markdown-table { overflow-x: auto; margin: 12px 0; }
+.markdown-response table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.markdown-response th,
+.markdown-response td { border: 1px solid #dbe3ee; padding: 8px; text-align: left; vertical-align: top; }
+.markdown-response th { background: #edf2ff; color: #203354; }
+.draft-preview { background: #fff; border: 1px solid #dbe3ee; border-radius: 8px; padding: 14px; margin: 12px 0; min-height: 170px; }
+.draft-preview .markdown-response p:first-child { margin-top: 0; }
