@@ -1,8 +1,12 @@
 # ConsultIQ — AI Tech Consultant
 
-ConsultIQ is a local-first, evidence-traceable AI consulting workspace. It combines a Knowledge Brain, an Inbox Agent, and Meeting to Scope workflows behind one light-themed dashboard. Task 2 and Task 3 consume Task 1 only through HTTP APIs.
+## Live Demo (Deployed URL)
+
+**Deployed URL:** https://consultiq-frontend.onrender.com/
 
 ## Quick start
+
+ConsultIQ is a local-first, evidence-traceable AI consulting workspace. It combines a Knowledge Brain, an Inbox Agent, and Meeting to Scope workflows behind one light-themed dashboard. Task 2 and Task 3 consume Task 1 only through HTTP APIs.
 
 Prerequisites: Python 3.10+, Node.js 20+, npm, and optionally Docker. Copy `.env.example` to `.env`, set `AI_PROVIDER=groq`, and add the local `GROQ_API_KEY` for zero-cost live text calls. Anthropic remains an optional provider; no Anthropic key is required for the verified local/Groq path. Deterministic fallback remains explicitly labeled.
 
